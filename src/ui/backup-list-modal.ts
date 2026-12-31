@@ -2,22 +2,21 @@ import { Modal, App } from "obsidian";
 import { listBackupFiles } from "../retention";
 
 export class BackupListModal extends Modal {
-	private backupFolderPath: string;
-	private template: string;
-
-	constructor(app: App, backupFolderPath: string, template: string) {
+	constructor(
+		app: App,
+		private readonly backupFolderPath: string,
+		private readonly template: string
+	) {
 		super(app);
-		this.backupFolderPath = backupFolderPath;
-		this.template = template;
 	}
 
-	onOpen() {
+	async onOpen() {
 		const { contentEl } = this;
 		contentEl.empty();
 
 		contentEl.createEl("h2", { text: "Backup files" });
 
-		const backups = listBackupFiles(this.backupFolderPath, this.template);
+		const backups = await listBackupFiles(this.backupFolderPath, this.template);
 
 		if (backups.length === 0) {
 			contentEl.createEl("p", { text: "No backup files found." });
@@ -28,29 +27,18 @@ export class BackupListModal extends Modal {
 			cls: "backup-list-table",
 		});
 
-		// Header
-		const thead = table.createEl("thead");
-		const headerRow = thead.createEl("tr");
-		headerRow.createEl("th", { text: "Filename" });
-		headerRow.createEl("th", { text: "Size" });
-		headerRow.createEl("th", { text: "Created" });
+		const header = table.createEl("thead").createEl("tr");
+		for (const text of ["Filename", "Size", "Created"]) {
+			header.createEl("th", { text });
+		}
 
-		// Body
 		const tbody = table.createEl("tbody");
-
 		for (const backup of backups) {
 			const row = tbody.createEl("tr");
-
-			// Filename
 			row.createEl("td", { text: backup.filename });
-
-			// Size (formatted)
 			const sizeInMB = (backup.size / (1024 * 1024)).toFixed(2);
 			row.createEl("td", { text: `${sizeInMB} MB` });
-
-			// Created (formatted date)
-			const date = new Date(backup.created);
-			row.createEl("td", { text: date.toLocaleString() });
+			row.createEl("td", { text: new Date(backup.created).toLocaleString() });
 		}
 	}
 }

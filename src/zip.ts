@@ -1,13 +1,37 @@
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
-import { ZipArchive } from "archiver";
+import ZipStream from "zip-stream";
 import { isPathExcluded, normalizeExcludedPaths } from "./exclusions";
 
+async function appendFile(archive: ZipStream, filePath: string, name: string): Promise<void> {
+	const stats = await fs.lstat(filePath);
+	if (!stats.isFile()) {
+		throw new Error(`Expected a regular file: ${name}`);
+	}
+	if (archive.destroyed) return;
+
+	const input = createReadStream(filePath);
+	try {
+		await new Promise<void>((resolve, reject) => {
+			// A failed output can close before the entry callback runs. Let pipeline report the cause.
+			archive.once("close", resolve);
+			input.once("error", reject);
+			archive.entry(input, { name, date: stats.mtime, mode: stats.mode & 0o7777 }, (error) => {
+				archive.off("close", resolve);
+				if (error) reject(error);
+				else resolve();
+			});
+		});
+	} finally {
+		input.destroy();
+	}
+}
+
 async function addFilesToArchive(
-	archive: ZipArchive,
+	archive: ZipStream,
 	dirPath: string,
 	basePath: string,
 	excludedPaths: string[]
@@ -27,8 +51,8 @@ async function addFilesToArchive(
 		if (entry.isDirectory()) {
 			await addFilesToArchive(archive, fullPath, basePath, excludedPaths);
 		} else if (entry.isFile()) {
-			// Open files lazily so large vaults do not exhaust file descriptors.
-			archive.file(fullPath, { name: relativePath });
+			// zip-stream accepts the next entry only after the previous one finishes.
+			await appendFile(archive, fullPath, relativePath);
 		}
 	}
 }
@@ -39,24 +63,18 @@ async function writeArchive(
 	compressionLevel: number,
 	excludedPaths: string[]
 ): Promise<void> {
-	const archive = new ZipArchive({ zlib: { level: compressionLevel } });
+	const archive = new ZipStream({ zlib: { level: compressionLevel } });
 	const output = createWriteStream(tempPath, { flags: "wx" });
 	const completion = pipeline(archive, output);
-	archive.on("warning", (error) => {
-		// A partial archive must not be reported as a successful backup.
-		archive.destroy(error);
-	});
+
+	async function fillArchive() {
+		await addFilesToArchive(archive, vaultPath, vaultPath, excludedPaths);
+		if (!archive.destroyed) archive.finalize();
+	}
 
 	try {
-		await Promise.all([
-			completion,
-			(async () => {
-				await addFilesToArchive(archive, vaultPath, vaultPath, excludedPaths);
-				await archive.finalize();
-			})(),
-		]);
+		await Promise.all([completion, fillArchive()]);
 	} catch (error) {
-		archive.abort();
 		archive.destroy();
 		output.destroy();
 		await completion.catch(() => undefined);
