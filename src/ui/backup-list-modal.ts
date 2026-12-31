@@ -16,7 +16,7 @@ export class BackupListModal extends Modal {
 
 		contentEl.createEl("h2", { text: "Backup files" });
 
-		const backups = await listBackupFiles(this.backupFolderPath, this.template);
+		const backups = await listBackupFiles(this.backupFolderPath, this.template, this.app.vault.getName());
 
 		if (backups.length === 0) {
 			contentEl.createEl("p", { text: "No backup files found." });

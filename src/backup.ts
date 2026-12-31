@@ -44,7 +44,7 @@ export class BackupManager {
 
 			new Notice(`Backup completed: ${path.basename(backupPath)}`);
 
-			await applyRetentionPolicy(backupFolderPath, settings);
+			await applyRetentionPolicy(backupFolderPath, settings, vaultName);
 			return backupPath;
 		} catch (error) {
 			console.error("Backup failed:", error);

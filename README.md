@@ -43,6 +43,10 @@ Configure how old backups are managed:
 
 Set a limit to 0 to disable that limit. In either combined mode, setting one limit to 0 leaves only the other limit in effect. Set both to 0 to keep all backups.
 
+**Show backup list** and automatic cleanup use the same filename checks. With the default template, a vault named `Work` matches `Work_2026-12-31_120000.zip`. It ignores `Home_2026-12-31_120000.zip`, `Work_notes.zip`, and invalid dates. Custom dates and times must parse strictly and reproduce the exact filename. File modification times still determine retention order and age.
+
+Use a dedicated backup folder for each vault or profile if filenames can overlap. For example, a template without `{{vault}}` can produce identical names in different vaults. Any ZIP that exactly matches the template can be pruned.
+
 ### Backup Profiles
 
 Backup profiles let you save multiple complete backup configurations. Each profile includes the backup folder paths, filename template, compression level, excluded paths, automatic backup settings, and retention policy.
@@ -112,10 +116,13 @@ npm test
 
 # Lint, test, type-check, and build
 npm run check
-
-# Bump version and release it to github
-make release VERSION=0.1.0
 ```
+
+### Prepare a release
+
+From a clean, up-to-date `master` branch, run `make release VERSION=0.3.0` with the desired version and no `v` prefix. The target runs `npm ci` and `npm run check`. If the version is already recorded, it tags the current commit. For a new version, it runs `npm version` to update the release metadata, commit it, and create the tag.
+
+The target pushes `master` and the tag together. GitHub Actions creates a draft release. Review `main.js`, `manifest.json`, and `styles.css` and add release notes before publishing.
 
 ### Project Structure
 
@@ -131,7 +138,7 @@ src/
   backup.ts               # Backup execution and concurrency control
   zip.ts                  # Streaming ZIP creation and failure cleanup
   exclusions.ts           # Vault-relative exclusion matching
-  template.ts             # Filename template parsing
+  template.ts             # Filename formatting and matching
   retention.ts            # Backup retention management
   ui/
     settings-tab.ts       # Backup configuration UI
@@ -191,7 +198,7 @@ If temp files (`.tmp.*`) remain after a failed backup, they can be safely delete
 
 ### Old backups not being deleted
 
-Verify your retention settings and ensure the filename template matches existing backup files.
+Check the current vault name, the active profile's template, and the retention settings. Renaming the vault or changing the template can leave earlier backups outside the new pattern.
 
 ## License
 
