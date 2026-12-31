@@ -13,3 +13,7 @@ export const DEFAULT_SETTINGS: BackupSettings = {
 	retentionKeepDays: 30,
 	retentionMode: "or",
 };
+
+export function cloneSettings(settings: BackupSettings): BackupSettings {
+	return { ...settings, excludedPaths: [...settings.excludedPaths] };
+}

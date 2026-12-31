@@ -1,5 +1,4 @@
 import obsidianmd from "eslint-plugin-obsidianmd";
-import globals from "globals";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig(
@@ -8,22 +7,10 @@ export default defineConfig(
 	{
 		files: ["src/**/*.ts"],
 		languageOptions: {
-			globals: globals.browser,
 			parserOptions: {
 				projectService: true,
 				tsconfigRootDir: import.meta.dirname,
 			},
-		},
-	},
-	{
-		files: ["**/*.mjs"],
-		languageOptions: { globals: globals.node },
-	},
-	{
-		files: ["tests/**/*.mjs"],
-		rules: {
-			// Test fixtures deliberately exercise hidden vault configuration files.
-			"obsidianmd/hardcoded-config-path": "off",
 		},
 	},
 	{

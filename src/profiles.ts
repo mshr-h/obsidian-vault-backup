@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from "./settings";
+import { cloneSettings, DEFAULT_SETTINGS } from "./settings";
 import type { BackupProfile, BackupSettings, VaultBackupSettings } from "./types";
 import { normalizeExcludedPaths } from "./exclusions";
 
@@ -157,13 +157,6 @@ function createDefaultProfile(): BackupProfile {
 		id: generateProfileId(),
 		name: "Default",
 		settings: cloneSettings(DEFAULT_SETTINGS),
-	};
-}
-
-function cloneSettings(settings: BackupSettings): BackupSettings {
-	return {
-		...settings,
-		excludedPaths: [...settings.excludedPaths],
 	};
 }
 

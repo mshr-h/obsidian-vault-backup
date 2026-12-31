@@ -1,70 +1,37 @@
 import { moment } from "obsidian";
 
-/**
- * Sanitize a string for use in a filename
- */
-function sanitizeFilename(str: string): string {
-	// Replace characters that are invalid in filenames
-	return str.replace(/[<>:"/\\|?*]/g, "_");
-}
+const DEFAULT_FORMATS = {
+	date: "YYYY-MM-DD",
+	time: "HHmmss",
+	datetime: "YYYY-MM-DD_HHmmss",
+};
 
-/**
- * Parse template and replace variables with actual values
- * Supports: {{vault}}, {{date}}, {{time}}, {{datetime}}, {{date:FORMAT}}, {{time:FORMAT}}, {{datetime:FORMAT}}
- */
+const PLACEHOLDER = /\{\{(?:vault|(date|time|datetime)(?::([^}]+))?)\}\}/g;
+const INVALID_FILENAME_CHARS = /[<>:"/\\|?*]/g;
+
 export function parseTemplate(template: string, vaultName: string): string {
-	let result = template;
-	// The host exposes Moment as a namespace type; static helpers work with TS 6.
 	const now = moment.utc().local();
-
-	// Replace {{vault}}
-	result = result.replace(/\{\{vault\}\}/g, sanitizeFilename(vaultName));
-
-	// Replace {{datetime:FORMAT}} and {{datetime}}
-	result = result.replace(/\{\{datetime:([^}]+)\}\}/g, (_: string, format: string) => {
-		return now.format(format);
-	});
-	result = result.replace(/\{\{datetime\}\}/g, now.format("YYYY-MM-DD_HHmmss"));
-
-	// Replace {{date:FORMAT}} and {{date}}
-	result = result.replace(/\{\{date:([^}]+)\}\}/g, (_: string, format: string) => {
-		return now.format(format);
-	});
-	result = result.replace(/\{\{date\}\}/g, now.format("YYYY-MM-DD"));
-
-	// Replace {{time:FORMAT}} and {{time}}
-	result = result.replace(/\{\{time:([^}]+)\}\}/g, (_: string, format: string) => {
-		return now.format(format);
-	});
-	result = result.replace(/\{\{time\}\}/g, now.format("HHmmss"));
-
-	return result;
+	const safeName = vaultName.replace(INVALID_FILENAME_CHARS, "_");
+	// Substitute once so the vault name cannot introduce new placeholders.
+	return template.replace(PLACEHOLDER, (
+		_match: string,
+		token: keyof typeof DEFAULT_FORMATS | undefined,
+		format?: string
+	) => token ? now.format(format ?? DEFAULT_FORMATS[token]) : safeName);
 }
 
-/**
- * Convert template to regex pattern for matching backup files
- * This allows us to identify which files were created by this plugin
- */
+function escapeRegex(text: string): string {
+	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Match the same placeholders as the formatter, escaping literal text only. */
 export function templateToRegex(template: string): RegExp {
-	// Escape special regex characters in the template
-	let pattern = template.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-	// Replace template variables with wildcards
-	// {{vault}} -> any valid filename characters
-	pattern = pattern.replace(/\\\{\\\{vault\\\}\\\}/g, "[^<>:\"/\\\\|?*]+");
-
-	// {{datetime:FORMAT}} -> wildcard (we don't parse FORMAT precisely)
-	pattern = pattern.replace(/\\\{\\\{datetime:[^}]+\\\}\\\}/g, ".+?");
-	pattern = pattern.replace(/\\\{\\\{datetime\\\}\\\}/g, ".+?");
-
-	// {{date:FORMAT}} -> wildcard
-	pattern = pattern.replace(/\\\{\\\{date:[^}]+\\\}\\\}/g, ".+?");
-	pattern = pattern.replace(/\\\{\\\{date\\\}\\\}/g, ".+?");
-
-	// {{time:FORMAT}} -> wildcard
-	pattern = pattern.replace(/\\\{\\\{time:[^}]+\\\}\\\}/g, ".+?");
-	pattern = pattern.replace(/\\\{\\\{time\\\}\\\}/g, ".+?");
-
-	// Ensure it matches the full filename (with .zip extension)
-	return new RegExp(`^${pattern}\\.zip$`);
+	let pattern = "^";
+	let offset = 0;
+	for (const match of template.matchAll(PLACEHOLDER)) {
+		pattern += escapeRegex(template.slice(offset, match.index));
+		pattern += match[1] ? ".+?" : '[^<>:"/\\\\|?*]+';
+		offset = match.index + match[0].length;
+	}
+	return new RegExp(pattern + escapeRegex(template.slice(offset)) + "\\.zip$");
 }

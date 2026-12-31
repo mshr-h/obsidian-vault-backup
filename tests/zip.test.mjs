@@ -3,7 +3,8 @@ import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ZipArchive } from "archiver";
+import { openPromise } from "yauzl";
+import ZipStream from "zip-stream";
 import { createZipBackup } from "../src/zip.ts";
 import { readZip } from "./support/zip.mjs";
 
@@ -20,6 +21,8 @@ async function fixture(t) {
 for (const level of [0, 6, 9]) {
 	test(`ZIP round trip preserves files and exclusions at compression ${level}`, async (t) => {
 		const { vault, backups } = await fixture(t);
+		const modified = new Date("2025-05-01T10:30:12Z");
+		await fs.utimes(join(vault, "note.md"), modified, modified);
 		await fs.mkdir(join(vault, ".obsidian"));
 		await fs.writeFile(join(vault, ".obsidian", "app.json"), "{}");
 		await fs.mkdir(join(vault, "attachments"));
@@ -31,6 +34,13 @@ for (const level of [0, 6, 9]) {
 		assert.deepEqual([...contents.keys()].sort(), [".obsidian/app.json", "binary.dat", "note.md"]);
 		assert.equal(contents.get("note.md").toString(), "Vault contents 日本語");
 		assert.deepEqual(contents.get("binary.dat"), binary);
+		const zip = await openPromise(output);
+		for await (const entry of zip.eachEntry()) {
+			assert.equal(entry.compressionMethod, level === 0 ? 0 : 8);
+			if (entry.fileName === "note.md") {
+				assert.deepEqual(entry.getLastModDate({ timezone: "UTC" }), modified);
+			}
+		}
 		assert.deepEqual(await fs.readdir(backups), ["test.zip"]);
 	});
 }
@@ -41,7 +51,7 @@ test("does not include an output directory inside the vault", async (t) => {
 	await fs.mkdir(backups);
 	await fs.writeFile(join(backups, "old.zip"), "previous backup");
 	const output = await createZipBackup(vault, join(backups, "test"), 6);
-	assert.deepEqual([... (await readZip(output)).keys()], ["note.md"]);
+	assert.deepEqual([...(await readZip(output)).keys()], ["note.md"]);
 });
 
 test("does not archive its temporary or final file when saving at the vault root", async (t) => {
@@ -49,24 +59,44 @@ test("does not archive its temporary or final file when saving at the vault root
 	const outputPath = join(vault, "test");
 	await fs.writeFile(`${outputPath}.zip`, "previous backup");
 	const output = await createZipBackup(vault, outputPath, 6);
-	assert.deepEqual([... (await readZip(output)).keys()], ["note.md"]);
+	assert.deepEqual([...(await readZip(output)).keys()], ["note.md"]);
 });
 
-test("cleans temporary files if finalization rejects and preserves the previous backup", async (t) => {
+test("cleans temporary files if finalization fails and preserves the previous backup", async (t) => {
 	const { vault, backups } = await fixture(t);
 	await fs.mkdir(backups);
 	await fs.writeFile(join(backups, "test.zip"), "previous backup");
-	t.mock.method(ZipArchive.prototype, "finalize", async () => { throw new Error("finalization failed"); });
+	t.mock.method(ZipStream.prototype, "finalize", () => { throw new Error("finalization failed"); });
 	await assert.rejects(createZipBackup(vault, join(backups, "test"), 6), /finalization failed/);
 	assert.deepEqual(await fs.readdir(backups), ["test.zip"]);
 	assert.equal(await fs.readFile(join(backups, "test.zip"), "utf8"), "previous backup");
 });
 
-test("rejects incomplete archives on a missing-file warning", async (t) => {
+test("stops reading the current file if the ZIP output fails", async (t) => {
 	const { vault, backups } = await fixture(t);
-	t.mock.method(ZipArchive.prototype, "file", function () {
-		queueMicrotask(() => this.emit("warning", Object.assign(new Error("missing input"), { code: "ENOENT" })));
-		return this;
+	let source;
+	t.mock.method(ZipStream.prototype, "entry", function (input) {
+		source = input;
+		this.destroy(new Error("write failed"));
+	});
+	await assert.rejects(createZipBackup(vault, join(backups, "test"), 6), /write failed/);
+	assert.equal(source.destroyed, true);
+	assert.deepEqual(await fs.readdir(backups), []);
+});
+
+test("a fully excluded vault produces a valid empty ZIP", async (t) => {
+	const { vault, backups } = await fixture(t);
+	const output = await createZipBackup(vault, join(backups, "test"), 6, ["note.md"]);
+	assert.equal((await readZip(output)).size, 0);
+});
+
+test("rejects incomplete archives when reading an entry fails", async (t) => {
+	const { vault, backups } = await fixture(t);
+	const entry = ZipStream.prototype.entry;
+	t.mock.method(ZipStream.prototype, "entry", function (input, metadata, callback) {
+		const result = entry.call(this, input, metadata, callback);
+		input.destroy(new Error("missing input"));
+		return result;
 	});
 	await assert.rejects(createZipBackup(vault, join(backups, "test"), 6), /missing input/);
 	assert.deepEqual(await fs.readdir(backups), []);

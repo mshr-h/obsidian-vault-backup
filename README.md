@@ -41,13 +41,13 @@ Configure how old backups are managed:
 - **Keep if both conditions met (AND)**: Backup must satisfy both conditions
 - **Keep if either condition met (OR)**: Backup satisfies at least one condition
 
-Set either value to 0 for unlimited retention in that dimension.
+Set a limit to 0 to disable that limit. In either combined mode, setting one limit to 0 leaves only the other limit in effect. Set both to 0 to keep all backups.
 
 ### Backup Profiles
 
 Backup profiles let you save multiple complete backup configurations. Each profile includes the backup folder paths, filename template, compression level, excluded paths, automatic backup settings, and retention policy.
 
-The selected profile is saved per device using the device name, so a synced vault can use different backup settings on each desktop.
+The selected profile is saved per device using the device name, so a synced vault can use different backup settings on each desktop. Each backup uses the settings from when it started, including for retention. Edits take effect on the next backup.
 
 ## Configuration
 
@@ -67,7 +67,7 @@ Access settings via **Settings → Plugin Options → Vault Backup**:
 
 ## Installation
 
-Requires Obsidian Desktop 1.4.5 or newer and an installer containing Node.js 18 or newer (Electron 25+). [Obsidian 1.4.5 updated the installer to Electron 25](https://obsidian.md/changelog/2023-08-31-desktop-v1.4.5/). If the app was updated using an older installer, download and reinstall Obsidian to update the embedded runtime. Version 0.3.0 raises this requirement for Archiver 8.
+Requires Obsidian Desktop 1.4.5 or newer and an installer containing Node.js 18 or newer (Electron 25+). [Obsidian 1.4.5 updated the installer to Electron 25](https://obsidian.md/changelog/2023-08-31-desktop-v1.4.5/). If the app was updated using an older installer, download and reinstall Obsidian to update the embedded runtime.
 
 ### Manual Installation
 
@@ -123,7 +123,7 @@ make release VERSION=0.1.0
 src/
   main.ts                 # Plugin lifecycle and Obsidian integration
   commands.ts             # Stable command and ribbon registrations
-  settings.ts             # Default settings
+  settings.ts             # Defaults and independent copies of backup settings
   types.ts                # Shared data types
   profiles.ts             # Profile normalization and legacy migration
   profile-manager.ts      # Profile selection, editing, and persistence
@@ -143,16 +143,18 @@ tests/                     # Profile, ZIP, backup, and retention regressions
 
 Tests use temporary fixture directories, an Obsidian API stub, and an independent ZIP reader. They do not read or modify your vault. Each production build also loads the generated `main.js` in an isolated directory with only an Obsidian host stub, so missing bundled dependencies fail the build. CI runs `npm run check` on Node.js 22 and 24; release builds use `npm ci` with the same checks.
 
-Obsidian and the test tools are development dependencies; Archiver is bundled into `main.js`. TypeScript stays on 6.0 because [typescript-eslint's supported range](https://typescript-eslint.io/users/dependency-versions/) excludes 7.x. `@types/node` tracks the minimum plugin runtime (18), while the development tools use Node.js 22 or 24+. The lint plugin's nested Moment dependency is overridden to the patched version used by the tests. The settings UI retains APIs supported before Obsidian 1.13.
+The build bundles `zip-stream` into `main.js`. Obsidian supplies Moment at runtime. TypeScript stays on 6.0 to match the supported range of `typescript-eslint` 8. The Node.js types target the minimum plugin runtime (18).
+
+The Obsidian lint preset includes three plugins whose peer ranges still stop at ESLint 9. The overrides in `package.json` apply only to those specific releases and use ESLint 10. The SDL plugin also uses a newer `eslint-plugin-n` 17 to avoid its older `minimatch` dependency.
 
 ## How It Works
 
 ### Atomic Backup Process
 
 1. **Temporary file creation**: Creates `<filename>.tmp.<random>` in the backup folder
-2. **ZIP generation**: Streams vault files into the temporary archive, skipping excluded paths
+2. **ZIP generation**: Streams one file at a time into the temporary archive, skipping excluded paths
 3. **Atomic rename**: Renames temp file to final `.zip` filename
-4. **Retention cleanup**: Removes old backups according to retention policy
+4. **Retention cleanup**: Removes old backups according to the retention policy only after the destination folder has been listed successfully
 
 The final ZIP is published only after the archive and output stream complete. A failed or interrupted run can leave a temporary file, but does not replace an existing final backup with a partial archive. Read failures abort the backup instead of silently omitting files.
 

@@ -20,25 +20,30 @@
 	"keywords": [],
 	"license": "0-BSD",
 	"devDependencies": {
-		"@eslint/js": "9.39.5",
-		"@types/archiver": "8.0.0",
 		"@types/node": "18.19.130",
+		"@types/zip-stream": "7.0.0",
 		"esbuild": "0.28.2",
-		"eslint": "10.13.0",
-		"eslint-plugin-obsidianmd": "0.4.2",
-		"globals": "17.13.0",
+		"eslint": "10.17.0",
+		"eslint-plugin-obsidianmd": "0.6.0",
 		"moment": "2.31.0",
-		"obsidian": "1.14.4",
+		"obsidian": "1.16.0",
 		"typescript": "6.0.3",
-		"typescript-eslint": "8.71.2",
+		"typescript-eslint": "8.79.0",
 		"yauzl": "3.4.0"
 	},
 	"dependencies": {
-		"archiver": "8.0.0"
+		"zip-stream": "7.0.5"
 	},
 	"overrides": {
-		"eslint-plugin-obsidianmd": {
-			"moment": "$moment"
+		"@microsoft/eslint-plugin-sdl@1.1.0": {
+			"eslint-plugin-n": "17.24.0",
+			"eslint": "^10.0.0"
+		},
+		"eslint-plugin-import@2.32.0": {
+			"eslint": "^10.0.0"
+		},
+		"eslint-plugin-react@7.37.3": {
+			"eslint": "^10.0.0"
 		}
 	}
 }
