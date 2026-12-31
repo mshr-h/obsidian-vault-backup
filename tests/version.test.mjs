@@ -6,6 +6,21 @@ import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
+test("release metadata agrees with the manifest and published versions", async () => {
+	const [manifest, pkg, lock, versions] = await Promise.all(
+		["manifest.json", "package.json", "package-lock.json", "versions.json"].map(async (path) =>
+			JSON.parse(await fs.readFile(path, "utf8"))
+		)
+	);
+	assert.equal(pkg.version, manifest.version);
+	assert.equal(lock.version, manifest.version);
+	assert.equal(lock.packages[""].version, manifest.version);
+	assert.equal(versions[manifest.version], manifest.minAppVersion);
+	for (const version of ["0.1.0", "0.1.1", "0.2.0"]) {
+		assert.equal(versions[version], "1.0.0");
+	}
+});
+
 test("version bump records a release even when its minimum app version is unchanged", async (t) => {
 	const directory = await fs.mkdtemp(join(tmpdir(), "vault-backup-version-"));
 	t.after(() => fs.rm(directory, { recursive: true, force: true }));

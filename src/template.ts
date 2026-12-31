@@ -9,29 +9,55 @@ const DEFAULT_FORMATS = {
 const PLACEHOLDER = /\{\{(?:vault|(date|time|datetime)(?::([^}]+))?)\}\}/g;
 const INVALID_FILENAME_CHARS = /[<>:"/\\|?*]/g;
 
-export function parseTemplate(template: string, vaultName: string): string {
-	const now = moment.utc().local();
+type TemplatePart = string | { format: string };
+
+function templateParts(template: string, vaultName: string): TemplatePart[] {
+	const parts: TemplatePart[] = [];
 	const safeName = vaultName.replace(INVALID_FILENAME_CHARS, "_");
-	// Substitute once so the vault name cannot introduce new placeholders.
-	return template.replace(PLACEHOLDER, (
-		_match: string,
-		token: keyof typeof DEFAULT_FORMATS | undefined,
-		format?: string
-	) => token ? now.format(format ?? DEFAULT_FORMATS[token]) : safeName);
-}
-
-function escapeRegex(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** Match the same placeholders as the formatter, escaping literal text only. */
-export function templateToRegex(template: string): RegExp {
-	let pattern = "^";
 	let offset = 0;
 	for (const match of template.matchAll(PLACEHOLDER)) {
-		pattern += escapeRegex(template.slice(offset, match.index));
-		pattern += match[1] ? ".+?" : '[^<>:"/\\\\|?*]+';
+		parts.push(template.slice(offset, match.index));
+		const token = match[1] as keyof typeof DEFAULT_FORMATS | undefined;
+		parts.push(token ? { format: match[2] ?? DEFAULT_FORMATS[token] } : safeName);
 		offset = match.index + match[0].length;
 	}
-	return new RegExp(pattern + escapeRegex(template.slice(offset)) + "\\.zip$");
+	parts.push(template.slice(offset));
+	return parts;
+}
+
+function render(parts: TemplatePart[], time: ReturnType<typeof moment.utc>): string {
+	return parts.map(part => typeof part === "string" ? part : time.format(part.format)).join("");
+}
+
+export function parseTemplate(template: string, vaultName: string): string {
+	return render(templateParts(template, vaultName), moment.utc().local());
+}
+
+// Moment treats square brackets as delimiters. Escape those separately.
+function quoteLiteral(text: string): string {
+	return text.replace(/\[|\]|[^[\]]+/g, part =>
+		part === "[" || part === "]" ? "\\" + part : "[" + part + "]"
+	);
+}
+
+/** Only accept names the formatter can produce for this vault and template. */
+export function createBackupMatcher(template: string, vaultName: string): (filename: string) => boolean {
+	const parts = templateParts(template, vaultName);
+	if (parts.every(part => typeof part === "string")) {
+		const filename = parts.join("") + ".zip";
+		return candidate => candidate === filename;
+	}
+
+	const format = parts.map(part => typeof part === "string" ? quoteLiteral(part) : part.format).join("");
+	// Only parse offsets for timezone tokens. A quoted [Z] is ordinary text.
+	const hasZone = parts.some(part =>
+		typeof part !== "string" && part.format.replace(/\[[^\]]*\]|\\./g, "").includes("Z")
+	);
+	return filename => {
+		if (!filename.endsWith(".zip")) return false;
+		const stem = filename.slice(0, -4);
+		const time = hasZone ? moment.parseZone(stem, format, true) : moment.utc(stem, format, true);
+		// Strict parsing can still normalize 24:00 or accept non-canonical padding.
+		return time.isValid() && render(parts, time) === stem;
+	};
 }

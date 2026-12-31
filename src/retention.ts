@@ -1,23 +1,24 @@
 import { lstat, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { BackupInfo, BackupSettings } from "./types";
-import { templateToRegex } from "./template";
+import { createBackupMatcher } from "./template";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A complete, newest-first list shared by the modal and retention policy. */
 export async function listBackupFiles(
 	backupFolderPath: string,
-	template: string
+	template: string,
+	vaultName: string
 ): Promise<BackupInfo[]> {
 	if (!backupFolderPath) return [];
 
-	const pattern = templateToRegex(template);
+	const matches = createBackupMatcher(template, vaultName);
 	const files: BackupInfo[] = [];
 	try {
 		const entries = await readdir(backupFolderPath, { withFileTypes: true });
 		for (const entry of entries) {
-			if (!entry.isFile() || !pattern.test(entry.name)) continue;
+			if (!entry.isFile() || !matches(entry.name)) continue;
 
 			const path = join(backupFolderPath, entry.name);
 			const stats = await lstat(path);
@@ -64,9 +65,10 @@ function shouldKeepBackup(
 
 export async function applyRetentionPolicy(
 	backupFolderPath: string,
-	settings: BackupSettings
+	settings: BackupSettings,
+	vaultName: string
 ): Promise<number> {
-	const backups = await listBackupFiles(backupFolderPath, settings.filenameTemplate);
+	const backups = await listBackupFiles(backupFolderPath, settings.filenameTemplate, vaultName);
 	const now = Date.now();
 	let deletedCount = 0;
 	for (const [index, backup] of backups.entries()) {
